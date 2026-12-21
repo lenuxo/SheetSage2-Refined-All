@@ -1,0 +1,4 @@
+interface:
+  display_name: "SS2 歌曲分析"
+  short_description: "从任意工作目录定位 SS2，分析本地歌曲或已有 JSON 结果"
+  default_prompt: "请用 $ss2 分析这首歌的速度、调性、和弦与曲式，并给出结果文件路径。"

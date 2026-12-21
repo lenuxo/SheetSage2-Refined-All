@@ -15,18 +15,9 @@ from tsumugi_genres import HeadGenres
 from torchaudio.functional import resample
 from tsumugi_chords.axis import RATE
 from tsumugi_genres.genres import per_second
+from .profile import Profile
 from .models import SHEET, GENRES, CHORDS, REVISIONS, ensure
-
-TASKS = {"beats", "keys", "sections", "melody", "chords", "genres"}
-
-
-def expand(tasks):
-    tasks = set(tasks)
-    if "chords" in tasks:
-        tasks.add("keys")
-    if tasks & {"keys", "sections"}:
-        tasks.add("beats")
-    return tasks
+from .tasks import TASKS as TASKS, expand as expand
 
 
 def summarize(data):
@@ -89,24 +80,55 @@ class EncoderRunner(torch.nn.Module):
         self.config = encoder.config
         self.device = device
         self.calls = 0
+        self.profile = Profile()
 
     def forward(self, wave):
         self.calls += 1
+        return self.profile.run("encoder", self._encode, wave)
+
+    def _encode(self, wave):
         if self.device == "mps":
-            return [
+            states = [
                 x.cpu() for x in self.encoder.forward_mel(self.encoder.frontend(wave))
             ]
+            torch.mps.empty_cache()
+            return states
         return self.encoder(wave)
 
 
+class MPSStem(torch.nn.Module):
+    """Accelerate the chord CNN while keeping the complex CQT and decoder on CPU."""
+
+    def __init__(self, stem):
+        super().__init__()
+        self.stem = stem.to("mps")
+
+    def forward(self, x):
+        return self.stem(x.to("mps")).cpu()
+
+
 class Analyzer:
-    def __init__(self, tasks, device="cpu", engine="baseline", offline=False):
+    def __init__(
+        self,
+        tasks,
+        device="cpu",
+        engine="baseline",
+        offline=False,
+        profile=False,
+        models_dir=None,
+    ):
+        self.models_dir = models_dir
+        self.profile = Profile(profile, device)
+        self.profile.run("load", self._load, tasks, device, engine, offline)
+        self.load_stats = self.profile.stages.copy()
+
+    def _load(self, tasks, device, engine, offline):
         self.tasks, self.device, self.engine = expand(tasks), device, engine
         repos = [SHEET] + [
             r for t, r in (("genres", GENRES), ("chords", CHORDS)) if t in tasks
         ]
         self.models = {repo: REVISIONS[repo] for repo in repos}
-        paths = {repo: ensure(repo, offline) for repo in repos}
+        paths = {repo: ensure(repo, offline, self.models_dir) for repo in repos}
         root = paths[SHEET]
         cfg = json.loads((root / "config.json").read_text())
         if device == "mps":
@@ -141,19 +163,24 @@ class Analyzer:
             )
         if "chords" in tasks:
             self.chords = HeadChords.load(paths[CHORDS], device)
+            if self.device == "mps":
+                notes = self.chords.model.notes
+                notes.stem = MPSStem(notes.stem)
 
     def baseline(self, path):
         out = {}
         if "keys" in self.tasks:
-            out.update(self.keys.transcribe(path))
+            out.update(self.profile.run("keys", self.keys.transcribe, path))
         if "sections" in self.tasks:
-            out.update(self.sections.transcribe(path))
+            out.update(self.profile.run("sections", self.sections.transcribe, path))
         if "beats" in self.tasks and "beats" not in out:
-            out.update(self.beats.track(path))
+            out.update(self.profile.run("beats", self.beats.track, path))
         if "melody" in self.tasks:
-            out["melody"] = self.melody.transcribe(path)["notes"]
+            out["melody"] = self.profile.run("melody", self.melody.transcribe, path)[
+                "notes"
+            ]
         if "genres" in self.tasks:
-            out["genres"] = self.genres.predict(path)
+            out["genres"] = self.profile.run("genres", self.genres.predict, path)
         return out
 
     def shared(self, mono):
@@ -166,28 +193,50 @@ class Analyzer:
             if "melody" in self.tasks:
                 logits.append({k: v[0].float().cpu() for k, v in melody.items()})
 
-        frames = self.keys.heads.frames(
+        frames = self.profile.run(
+            "frames",
+            self.keys.heads.frames,
             mono,
             self.keys.chord if "keys" in self.tasks else None,
             on_window=collect,
         )
         out = {}
         if "keys" in self.tasks:
-            out.update(self.keys.keys(frames))
+            out.update(self.profile.run("keys", self.keys.keys, frames))
         if "sections" in self.tasks:
-            out.update(self.sections.sections(frames))
+            out.update(self.profile.run("sections", self.sections.sections, frames))
         if "beats" in self.tasks and "beats" not in out:
-            out.update(self.beats.track_probabilities(frames["probs"]))
+            out.update(
+                self.profile.run(
+                    "beats", self.beats.track_probabilities, frames["probs"]
+                )
+            )
         if logits:
             merged = {k: torch.cat([x[k] for x in logits]) for k in logits[0]}
-            out["melody"] = self.melody.notes(self.melody.from_logits(merged))
+            out["melody"] = self.profile.run(
+                "melody", self.melody.notes, self.melody.from_logits(merged)
+            )
         if seconds:
-            scores = self.genres.scores_from_seconds(torch.cat(seconds, 1))
+            scores = self.profile.run(
+                "genres", self.genres.scores_from_seconds, torch.cat(seconds, 1)
+            )
             out["genres"] = self.genres.rank(scores)
         return out
 
     @torch.no_grad()
     def analyze(self, path, original):
+        self.profile.stages = {}
+        self.beats.encoder.profile = self.profile
+        try:
+            result = self.profile.run("song", self._analyze, path, original)
+        finally:
+            if self.device == "mps":
+                torch.mps.empty_cache()
+        if self.profile.enabled:
+            result["metadata"]["profile"] = self.load_stats | self.profile.stages
+        return result
+
+    def _analyze(self, path, original):
         start = time.perf_counter()
         duration = sf.info(path).duration
         if duration <= 0:
@@ -195,15 +244,19 @@ class Analyzer:
         self.beats.encoder.calls = 0
         stereo = None
         if self.engine == "shared" and len(self.tasks) > 1:
-            audio, rate = sf.read(path, dtype="float32", always_2d=True)
-            wave = torch.from_numpy(audio.T)
-            mono = resample(wave.mean(0), rate, self.beats.encoder.config.sample_rate)
-            if "chords" in self.tasks:
-                channels = wave[:2] if len(wave) >= 2 else wave.expand(2, -1)
-                stereo = resample(channels, rate, RATE)
-                del channels
-            del wave, audio
+            with self.profile.stage("audio"):
+                audio, rate = sf.read(path, dtype="float32", always_2d=True)
+                wave = torch.from_numpy(audio.T)
+                mono = resample(
+                    wave.mean(0), rate, self.beats.encoder.config.sample_rate
+                )
+                if "chords" in self.tasks:
+                    channels = wave[:2] if len(wave) >= 2 else wave.expand(2, -1)
+                    stereo = resample(channels, rate, RATE)
+                    del channels
+                del wave, audio
             out = self.shared(mono)
+            del mono
         else:
             out = self.baseline(path)
         if "chords" in self.tasks:
@@ -211,7 +264,9 @@ class Analyzer:
             info["duration"] = duration
             out["chords"] = [
                 asdict(c)
-                for c in self.chords.transcribe(path, info, stereo=stereo)["chords"]
+                for c in self.profile.run(
+                    "chords", self.chords.transcribe, path, info, stereo=stereo
+                )["chords"]
             ]
         data = {k: out.get(k, []) for k in sorted(TASKS | {"bars", "downbeats"})}
         bound_times(data, duration)
@@ -226,6 +281,7 @@ class Analyzer:
                 tasks=sorted(self.tasks),
                 device=self.device,
                 head_device=self.head_device,
+                chord_stem_device=self.device if "chords" in self.tasks else None,
                 encoder_calls=self.beats.encoder.calls,
                 engine=self.engine,
                 models=self.models,

@@ -206,6 +206,26 @@ class HCQT(nn.Module):
         return ((spec - mean) / std * keep).transpose(-1, -2).contiguous()
 
 
+def _stem_conv(conv: nn.Conv2d, x: Tensor, rows: int = 96) -> Tensor:
+    """Bound CPU im2col workspace for the two large stride-1 convolutions.
+
+    Each tile includes the kernel radius on both sides. Only the actual song
+    boundaries see zero padding. Group normalization still sees the full clip.
+    """
+    if x.device.type != "cpu" or torch.is_grad_enabled() or x.shape[2] <= rows:
+        return conv(x)
+    radius = conv.padding[0]
+    length = x.shape[2]
+    result = x.new_empty((x.shape[0], conv.out_channels, length, x.shape[3]))
+    for start in range(0, length, rows):
+        end = min(start + rows, length)
+        lo = max(0, start - radius)
+        tile = conv(x[:, :, lo:end + radius])
+        result[:, :, start:end] = tile[:, :, start - lo:end - lo]
+        del tile
+    return result
+
+
 class StemConv(nn.Module):
     """Tsumugi's stem (time / 8, frequency / 4), with a GELU after each of the first two convolutions."""
 
@@ -236,8 +256,8 @@ class StemConv(nn.Module):
         runs each of the six stages (e.g. a checkpoint per stage: the 50 Hz stages are the largest tensors)."""
 
         if valid is None:
-            x = F.gelu(self.conv1(x) + self.freq_embed[..., : x.shape[-1]])
-            x = F.gelu(self.conv2(x))
+            x = F.gelu(_stem_conv(self.conv1, x) + self.freq_embed[..., : x.shape[-1]])
+            x = F.gelu(_stem_conv(self.conv2, x))
             return self.block4(self.block3(self.block2(self.block1(x))))
         run = run or (lambda stage, *args: stage(*args))
         x = run(self._first, x, valid)

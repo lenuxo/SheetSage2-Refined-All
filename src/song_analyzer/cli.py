@@ -1,173 +1,154 @@
-import argparse
-import hashlib
-import json
-import os
-import shutil
-import subprocess
+"""ss2 terminal entry point. Inference dependencies are loaded only on a cache miss."""
+
 import sys
-import tempfile
-from contextlib import contextmanager
+import time
 from pathlib import Path
-
-import soundfile as sf
-import torch
-
-from .models import FILES, ensure
-from .pipeline import Analyzer, TASKS
-
-EXTENSIONS = {".wav", ".flac", ".mp3", ".m4a", ".ogg", ".aiff", ".aac", ".opus"}
-
-
-@contextmanager
-def readable(path):
-    if not path.is_file():
-        raise FileNotFoundError(path)
-    try:
-        sf.info(path)
-    except sf.LibsndfileError:
-        with tempfile.TemporaryDirectory() as tmp:
-            wav = Path(tmp) / "decoded.wav"
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-nostdin",
-                    "-v",
-                    "error",
-                    "-protocol_whitelist",
-                    "file",
-                    "-i",
-                    str(path.resolve()),
-                    "-vn",
-                    "-c:a",
-                    "pcm_f32le",
-                    str(wav),
-                ],
-                check=True,
-            )
-            yield wav
-    else:
-        yield path
+from .arguments import EXTENSIONS, VERSION, parse_args
+from .analysis import Batch, readable as readable, save as save
+from .enrich import enrich, write_result
+from .models import check
+from .protocol import Failure, emit, envelope
+from .query import query, read
+from .settings import configure, resolve
 
 
-def save(root, result):
-    audio = result["audio"]
-    stem = Path(audio["filename"]).stem
-    if stem in (".", ".."):
-        stem = "audio"
-    target = root / stem / "analysis.json"
-    if target.exists():
-        previous = json.loads(target.read_text(encoding="utf-8"))
-        if previous.get("audio", {}).get("path") != audio["path"]:
-            suffix = hashlib.sha256(audio["path"].encode()).hexdigest()[:12]
-            target = root / f"{stem}-{suffix}" / "analysis.json"
-    target.parent.mkdir(parents=True, exist_ok=True)
-    text = json.dumps(
-        result,
-        indent=2,
-        ensure_ascii=False,
-        allow_nan=False,
-        default=lambda x: x.item(),
-    )
-    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as tmp:
-        tmp.write(text.encode("utf-8"))
-    os.replace(tmp.name, target)
-    return target
-
-
-def doctor():
-    print(
-        "Python",
-        sys.version.split()[0],
-        "Torch",
-        torch.__version__,
-        "MPS",
-        torch.backends.mps.is_available(),
-        "CUDA",
-        torch.cuda.is_available(),
-    )
-    print("FFmpeg", shutil.which("ffmpeg"), "curl", shutil.which("curl"))
-    for repo in FILES:
-        try:
-            print(repo, "OK", ensure(repo, True))
-        except FileNotFoundError as exc:
-            print(exc)
-
-
-def main():
-    parser = argparse.ArgumentParser(
-        description="本地歌曲分析 | doctor | models download"
-    )
-    parser.add_argument("inputs", nargs="+", help="文件、目录或管理命令")
-    parser.add_argument(
-        "--tasks",
-        default=",".join(sorted(TASKS)),
-        help="逗号分隔 " + ", ".join(sorted(TASKS)),
-    )
-    parser.add_argument("--offline", action="store_true")
-    parser.add_argument("--out-dir", type=Path, default=Path("outputs"))
-    parser.add_argument("--device", choices=["cpu", "mps", "cuda"], default="cpu")
-    parser.add_argument("--engine", choices=["baseline", "shared"], default="shared")
-    args = parser.parse_args()
-    if args.inputs == ["doctor"]:
-        return doctor()
-    tasks = set(args.tasks.split(","))
-    if tasks - TASKS:
-        parser.error(f"未知任务 {tasks - TASKS}")
-    try:
-        if args.inputs == ["models", "download"]:
-            for repo in FILES:
-                print(ensure(repo, args.offline))
-            return 0
-        if args.device == "mps" and not torch.backends.mps.is_available():
-            raise RuntimeError("MPS 不可用，请检查运行环境或使用 --device cpu")
-        if args.device == "cuda" and not torch.cuda.is_available():
-            raise RuntimeError("CUDA 不可用，请使用 --device cpu")
-        analyzer = None
-        failed = False
-        for source in map(Path, args.inputs):
-            paths = (
-                sorted(
-                    p
-                    for p in source.rglob("*")
-                    if p.is_file() and p.suffix.lower() in EXTENSIONS
+def inputs(args):
+    seen = set()
+    for src in map(Path, args.inputs):
+        if src.is_dir():
+            files = sorted(
+                p
+                for p in src.rglob("*")
+                if p.is_file()
+                and (
+                    p.name == "analysis.json"
+                    if args.command == "enrich"
+                    else p.suffix.lower() in EXTENSIONS
                 )
-                if source.is_dir()
-                else [source]
             )
-            if not paths:
-                print(f"{source} 未找到音频", file=sys.stderr)
-                failed = True
-            for path in paths:
-                try:
-                    with readable(path) as audio:
-                        if analyzer is None:
-                            analyzer = Analyzer(
-                                tasks, args.device, args.engine, args.offline
-                            )
-                        result = analyzer.analyze(audio, path)
-                    target = save(args.out_dir, result)
-                    tags = ", ".join(g["name"] for g in result["genres"][:5])
-                    summary = result["summary"]
-                    details = []
-                    if summary["bpm"]:
-                        details.append(f"{summary['bpm']} BPM")
-                    details.extend([summary["key"], summary["time_signature"], tags])
-                    print(
-                        path,
-                        " · ".join(filter(None, details)),
-                        f"{result['metadata']['seconds']}s",
-                        target,
-                    )
-                except subprocess.CalledProcessError as exc:
-                    print(
-                        f"{path} {exc.cmd[0]} 执行失败，退出码 {exc.returncode}",
-                        file=sys.stderr,
-                    )
-                    failed = True
-                except Exception as exc:
-                    print(f"{path} 分析失败 {exc}", file=sys.stderr)
-                    failed = True
-        return int(failed)
+        else:
+            files = [src]
+        for p in files or [src]:
+            path = p.resolve()
+            if path not in seen:
+                seen.add(path)
+                yield path
+
+
+def process(path, args, batch):
+    if not path.is_file():
+        raise Failure(3, f"未找到输入文件或目录没有匹配项 {path}")
+    if batch:
+        data, source, details = batch.analyze(path)
+        if not args.enrich:
+            return details
+    else:
+        source = path
+        data = read(path)
+        details = {"files": {"analysis": str(path)}}
+    try:
+        enriched = enrich(
+            data, str(source), getattr(args, "top", 5), getattr(args, "threshold", 0.5)
+        )
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
+        raise Failure(3, exc, **details) from exc
+    try:
+        target = write_result(source, enriched, None if batch else args.out_dir)
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        raise Failure(8, exc, **details) from exc
+    details["files"]["enriched"] = str(target.resolve())
+    m = enriched["melody"]
+    patterns = enriched["harmony"]["repeated"]
+    details.setdefault("summary", {}).update(
+        range=f"{m['lowest']['name']}–{m['highest']['name']}"
+        if m["note_count"]
+        else None,
+        repeat=("–".join(patterns[0]["pattern"]) + f" × {patterns[0]['count']}")
+        if patterns
+        else None,
+        bars=len(enriched["bars"]),
+        sections=len(enriched["sections"]),
+    )
+    details["missing"] = enriched["source"]["missing"]
+    return details
+
+
+def run_files(args):
+    batch = None if args.command == "enrich" else Batch(args, resolve(args))
+    records = []
+    codes = set()
+    count = ok = 0
+    for path in inputs(args):
+        count += 1
+        if (args.progress or args.verbose) and not args.quiet:
+            print(f"[{count}] {path}", file=sys.stderr, flush=True)
+        start = time.perf_counter()
+        try:
+            payload = process(path, args, batch)
+            status = 0
+            ok += 1
+        except Failure as exc:
+            status, payload = exc.status, exc.payload()
+        except Exception as exc:
+            status, payload = 1, Failure(1, exc).payload()
+        codes.add(status)
+        record = envelope(
+            args.command,
+            status,
+            input=str(path),
+            elapsed_seconds=round(time.perf_counter() - start, 4),
+            **payload,
+        )
+        if args.verbose:
+            print(f"{status=} cache={payload.get('cache')}", file=sys.stderr)
+        if args.json:
+            records.append(record)
+        else:
+            emit(record, args.jsonl, args.quiet)
+    status = next(iter(codes)) if len(codes) == 1 else (9 if ok else 1)
+    if args.json:
+        if count == 1 and len(args.inputs) == 1 and not Path(args.inputs[0]).is_dir():
+            emit(records[0], True)
+        else:
+            fields = dict(results=records, total=count, succeeded=ok, failed=count - ok)
+            if status:
+                fields.update(Failure(status, f"{count - ok} 个输入失败").payload())
+            emit(envelope(args.command, status, **fields), True)
+    return status
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    machine = bool({"--json", "--jsonl"} & set(argv))
+    command = next((a for a in argv if not a.startswith("-")), "ss2")
+    try:
+        args = parse_args(argv, cli=True)
+        command = args.command
+        if hasattr(args, "action"):
+            command += " " + args.action
+        if hasattr(args, "inputs"):
+            return run_files(args)
+        if command == "help":
+            payload = dict(help=args.help)
+        elif command == "version":
+            payload = dict(version=VERSION)
+        elif command == "query":
+            payload = query(args)
+        elif args.command == "config":
+            payload = configure(args)
+        else:
+            payload = check(args, resolve(args))
+        if command == "doctor":
+            payload["version"] = VERSION
+        emit(envelope(command, **payload), machine, args.quiet)
+        return 0
+    except Failure as exc:
+        status, details = exc.status, exc.payload()
+    except (OSError, TypeError, ValueError, KeyError, IndexError) as exc:
+        status, details = 3, Failure(3, exc).payload()
     except Exception as exc:
-        print(exc, file=sys.stderr)
-        return 1
+        status, details = 1, Failure(1, exc).payload()
+    if command == "doctor":
+        details["version"] = VERSION
+    emit(envelope(command, status, **details), machine)
+    return status

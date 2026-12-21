@@ -1,10 +1,12 @@
 # 本地歌曲分析工具 · 改造 PRD v1.0
 
+已完成[整曲性能优化](PHASE4.md)、[第五阶段编曲分析](PHASE5_PRD.md)和 [Phase 5.5 的 Agent CLI](PHASE5_5_PRD.md)。CLI、缓存、配置和错误处理以 Phase 5.5 为准。
+
 ## 1. 目标和边界
 
 为在 Apple Silicon Mac 上做音乐研究、编曲或批量整理本地歌曲的用户提供一个入口。用户给出文件或目录，得到可读摘要和可被其他程序直接消费的带时间轴 JSON。歌曲始终留在本机。仅安装依赖和获取公开模型需要联网。
 
-交付顺序为 P0 三个模型的 CPU 基线与统一输出，P1 共享编码器，P2 MPS 适配。每阶段保留前一阶段的可运行路径。暂不提供网页服务、训练、分轨、歌词识别、云端推理和完整自回归解码。HTML、MIDI、LAB、CSV、和弦重复模式和交互式报告列入后续版本。
+交付顺序为 P0 三个模型的 CPU 基线与统一输出，P1 共享编码器，P2 MPS 适配。每阶段保留前一阶段的可运行路径。暂不提供网页服务、训练、分轨、歌词识别、云端推理和完整自回归解码。HTML、MIDI、LAB、CSV 和交互式报告列入后续版本。
 
 ## 2. 固定输入和模型
 
@@ -19,22 +21,26 @@
 ## 3. 用户流程与命令契约
 
 ```sh
-uv sync
-uv run song-analyze doctor
-uv run song-analyze models download
-uv run song-analyze song.mp3 --device cpu --offline
-uv run song-analyze ./music --tasks chords,genres --out-dir outputs
-uv run song-analyze song.wav --engine baseline --device cpu
-uv run song-analyze song.wav --engine shared --device mps
+uv sync --locked
+uv run ss2 --version
+uv run ss2 models download
+uv run ss2 doctor
+uv run ss2 song.mp3 --device cpu --offline
+uv run ss2 analyze ./music --tasks chords,genres --out-dir outputs
+uv run ss2 song.wav --engine baseline --device cpu
+uv run ss2 song.wav --engine shared --device mps
 ```
 
-- 输入为一个或多个本地文件或目录。目录递归、稳定排序，覆盖 WAV、FLAC、MP3、M4A、OGG，必要时用 FFmpeg 解码。空目录和无法解码的文件明确报错。
+- 主命令为 `ss2`。直接传路径等价于 `ss2 analyze 路径`。单项子命令为 `chords`、`genres`、`melody`、`beats`、`keys`、`sections`。默认入口和 analyze 支持 `--tasks` 组合。所有分析命令共用输出格式和设备、性能采样、离线及批量选项。
+- 输入为一个或多个本地文件或目录。目录递归、稳定排序，覆盖 WAV、FLAC、MP3、M4A、OGG、AIFF、AAC、Opus，必要时用 FFmpeg 解码。空目录和无法解码的文件明确报错。
 - 默认全任务。可选 beats、keys、melody、sections、chords、genres。调性、结构、和弦自动补齐节拍，和弦自动补齐调性。显示实际运行的任务。批量顺序处理，同一进程复用模型。
 - 首次分析允许自动下载，离线模式只读本地权重，缺失时指出路径和补救命令。doctor 无需联网，报告设备、版本、FFmpeg 和模型状态。
-- 默认写 outputs/歌曲名/analysis.json。同名不同来源避免覆盖，同一来源重跑原子替换。终端展示摘要、耗时与输出路径。单曲失败不影响后续文件，失败时返回非零状态。参数错误返回 2。
+- 默认写 outputs/歌曲名/analysis.json。来源、内容指纹、设备、引擎、算法和模型版本兼容时，默认复用已有任务，补算缺失任务及依赖。写入采用原子替换。脚本从 `files.analysis` 读取实际路径。终端展示摘要、耗时与输出路径。单曲失败不影响后续文件，批量部分成功返回 9，全部失败返回相应错误码或 1。参数错误返回 2。
 - 默认使用验证通过的共享引擎和 CPU。显式请求不可用设备须明确报错。MPS 仅在本机对照验证并测得收益后才考虑自动启用。保留 CUDA 显式选择。
 
-## 4. JSON v1.0
+## 4. 原始分析 JSON v1.0
+
+下表描述 `analysis.json`。加 `--enrich` 后另写 [enriched.json](PHASE5_PRD.md)。命令行 `--json` 返回的[执行结果](PHASE5_5_PRD.md)使用独立的 `cli_schema_version`，通过 `files` 指向数据文件。
 
 UTF-8，时间以音频起点为 0，单位秒，区间按起点排序，结束时间不含在内。禁止 NaN 和 Infinity。未运行或无结果的序列用空数组，缺失摘要用 null，通过 metadata.tasks 区分。新增可选字段向后兼容，破坏性调整提升主版本。
 
@@ -50,7 +56,7 @@ UTF-8，时间以音频起点为 0，单位秒，区间按起点排序，结束�
 | melody | start、end、MIDI 音高及上游音符属性 |
 | chords | start、end、symbol、label（Harte）、root、quality、bass，N 表示无和弦 |
 | genres | id、name、score 降序，分数独立，不做总和归一化 |
-| metadata | 实际任务、设备、引擎、权重版本、耗时 |
+| metadata | 已保存任务、设备、引擎、权重版本、缓存签名 signature、最近一次推理耗时 seconds、可选性能采样 profile |
 
 ## 5. 技术方案
 
@@ -69,4 +75,4 @@ P2 分别检测 MPS 构建和运行时可用性。优先加速编码器，保留
 
 ## 7. 后续迭代
 
-以稳定 JSON 为唯一导出源，依次增加 MIDI 主旋律、LAB 和弦、CSV 时间轴、可播放 HTML、缓存与批量断点续跑。需要额外评测的项目包括不同风格、转调、奇数拍、静音和超过五分钟歌曲。
+以稳定 JSON 为唯一导出源，依次增加 MIDI 主旋律、LAB 和弦、CSV 时间轴、可播放 HTML。需要额外评测的项目包括不同风格、转调、奇数拍、静音和超过五分钟歌曲。

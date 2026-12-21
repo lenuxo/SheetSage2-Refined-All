@@ -351,7 +351,8 @@ def song_logits(model: NoteChordModel, wave: Tensor, info: dict | None, window: 
     frames = wave.shape[-1] // per_frame
     size, margin = int(window * FRAME_RATE), int(context * FRAME_RATE)
     core = size - 2 * margin
-    wave = F.pad(wave, (0, max(0, size * per_frame - wave.shape[-1])))
+    if wave.shape[-1] < size * per_frame:
+        wave = F.pad(wave, (0, size * per_frame - wave.shape[-1]))
     pieces = []
     for kept in range(0, frames, core):
         start = min(max(0, kept - margin), max(0, frames - size))

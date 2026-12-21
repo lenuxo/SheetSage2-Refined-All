@@ -60,13 +60,17 @@ class InferenceTests(unittest.TestCase):
                 [sys.executable, str(Path(__file__).with_name("fixture.py")), str(p)],
                 check=True,
             )
-            model = Analyzer(TASKS, offline=True)
+            model = Analyzer(TASKS, offline=True, profile=True)
             # Make the 16s fixture span three windows including a short last one.
             with patch("sheetsage2_refined.beats.WINDOW_SECONDS", 7):
                 for engine, calls in [("baseline", 12), ("shared", 3)]:
                     model.engine = engine
                     result = model.analyze(p, p)
-                    self.assertEqual(result.pop("metadata")["encoder_calls"], calls)
+                    metadata = result.pop("metadata")
+                    self.assertEqual(metadata["encoder_calls"], calls)
+                    self.assertEqual(metadata["profile"]["encoder"]["calls"], calls)
+                    self.assertEqual(metadata["profile"]["load"]["calls"], 1)
+                    self.assertEqual(metadata["profile"]["song"]["calls"], 1)
                     self.assertTrue(all(result[k] for k in TASKS))
                     self.assertEqual(len(result["genres"]), 137)
                     self.assertTrue(all(0 <= x["score"] <= 1 for x in result["genres"]))

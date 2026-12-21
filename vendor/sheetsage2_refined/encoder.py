@@ -149,7 +149,14 @@ class RotarySelfAttention(nn.Module):
         q, k, v = self.q(x).reshape(shape), self.k(x).reshape(shape), self.v(x).reshape(shape)
         q = q * cos + rotate_half(q) * sin
         k = k * cos + rotate_half(k) * sin
-        y = F.scaled_dot_product_attention(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2))
+        q, k, v = q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)
+        if x.device.type == "mps" and frames > 512:
+            # Keep the full key/value context. Only query rows are independent.
+            # A full [16,7500,7500] fp32 attention matrix costs 3.35 GiB.
+            y = torch.cat([F.scaled_dot_product_attention(part, k, v)
+                           for part in q.split(512, dim=2)], dim=2)
+        else:
+            y = F.scaled_dot_product_attention(q, k, v)
         return self.out(y.transpose(1, 2).reshape(batch, frames, width))
 
 

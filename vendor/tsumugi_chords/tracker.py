@@ -69,7 +69,9 @@ class HeadChords:
         """The model's 25 Hz ``detail`` / ``bass`` / ``boundary`` probabilities of ``audio`` given ``info``
         (``beats``, ``downbeats``, ``keys``)."""
 
-        o = song_logits(self.model, load_stereo(Path(audio)) if stereo is None else stereo, info)
+        wave = load_stereo(Path(audio)) if stereo is None else stereo
+        # Limit CPU convolution scratch space without changing overlap or context.
+        o = song_logits(self.model, wave, info, batch=1 if self.device.type == "cpu" else 2)
         return {"detail": torch.softmax(o["detail"], -1).cpu().numpy(), "bass": torch.softmax(o["bass"], -1).cpu().numpy(),
                 "boundary": torch.sigmoid(o["chord_boundary"]).cpu().numpy()}  # fmt: skip
 

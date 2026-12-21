@@ -58,9 +58,11 @@ def beat_files(config: dict) -> list[str]:
 def load_encoder(path: Path, device: str | torch.device = "cpu") -> MERTEncoder:
     """SheetSage2's encoder alone (the ``encoder.*`` weights of its file)."""
 
-    encoder = MERTEncoder(EncoderConfig())
+    # Bind the mapped checkpoint directly instead of allocating a second set of weights.
+    with torch.device("meta"):
+        encoder = MERTEncoder(EncoderConfig())
     state = load_file(str(path), device=str(device))
-    encoder.load_state_dict({k[len("encoder."):]: v for k, v in state.items() if k.startswith("encoder.")})
+    encoder.load_state_dict({k[len("encoder."):]: v for k, v in state.items() if k.startswith("encoder.")}, assign=True)
     encoder.requires_grad_(False)
     return encoder.to(device).eval()
 
@@ -82,6 +84,7 @@ def encode_windows(encoder: MERTEncoder, wave: torch.Tensor, device: torch.devic
         with autocast(device):
             states = encoder(piece[None].to(device))
         yield states, keep
+        del states
 
 
 def frame_outputs(encoder: MERTEncoder, head: FrameHead | HeadMean, wave: torch.Tensor, device: torch.device) -> dict[str, torch.Tensor]:
@@ -91,6 +94,7 @@ def frame_outputs(encoder: MERTEncoder, head: FrameHead | HeadMean, wave: torch.
     outs = []
     for states, keep in encode_windows(encoder, wave, device):
         outs.append({k: v[:, :keep] for k, v in head(states, CHUNK).items()})  # the head runs in float32 (its GRU)
+        del states
     return {k: torch.cat([o[k] for o in outs], 1)[0].float().cpu() for k in outs[0]}
 
 

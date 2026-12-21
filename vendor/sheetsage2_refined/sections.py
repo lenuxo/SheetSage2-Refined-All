@@ -449,13 +449,21 @@ class HeadSections:
         encoder, beat_head = self.beats.encoder, self.beats.head
         groups, beat_out, melody_out, chord_out = [], [], [], []
         for states, keep in encode_windows(encoder, wave, self.device):  # as beats.frame_outputs, keeping the states
-            groups.append(torch.stack([torch.stack(states[lo:hi]).float().mean(0)[0] for lo, hi in BLOCKS], 1)[:keep].half())
+            # Reduce one time slice at a time, without stacking nine full layers.
+            length = states[0].shape[1] if keep is None else keep
+            group = torch.empty((length, len(BLOCKS), WIDTH), dtype=torch.float16)
+            for start in range(0, length, 512):
+                sl = slice(start, min(start + 512, length))
+                for index, (lo, hi) in enumerate(BLOCKS):
+                    group[sl, index] = torch.stack([x[0, sl] for x in states[lo:hi]]).float().mean(0)
+            groups.append(group)
             beat_out.append({k: v[:, :keep] for k, v in beat_head(states, CHUNK).items()})
             melody_out.append({k: v[:, :keep] for k, v in self.melody(states, CHUNK).items()})
             if chord is not None:
                 c = chord(states, CHUNK)
                 chord_out.append(torch.cat([torch.softmax(c["root"].float(), -1), torch.softmax(c["bass"].float(), -1),
                                             torch.sigmoid(c["tones"].float())], -1)[0, :keep].cpu())  # fmt: skip
+                del c
             if on_window is not None:
                 on_window(states, keep, melody_out[-1])
             del states

@@ -3,6 +3,10 @@
 import hashlib
 import json
 import os
+import sys
+import shutil
+from .settings import resolve
+from .protocol import Failure
 import subprocess
 import tempfile
 from pathlib import Path
@@ -32,24 +36,40 @@ FILES = {
 }
 
 
-def folder(repo):
-    return Path(os.getenv("SONG_MODELS", "models")) / repo / REVISIONS[repo]
+def folder(repo, models_dir=None):
+    return Path(models_dir or resolve()["models-dir"]) / repo / REVISIONS[repo]
 
 
-def ensure(repo, offline=False):
+def repositories(tasks):
+    return [SHEET] + [
+        repo for task, repo in (("genres", GENRES), ("chords", CHORDS)) if task in tasks
+    ]
+
+
+def valid(path, size, digest, verify):
+    if not path.is_file() or path.stat().st_size != size:
+        return False
+    if not verify:
+        return True
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest() == digest
+
+
+def ensure(repo, offline=False, models_dir=None, *, verify=False, quiet=False):
     manifest = json.loads(Path(__file__).with_name("weights.json").read_text())
     for name in [*FILES[repo], "config.json"]:
-        path = folder(repo) / name
+        path = folder(repo, models_dir) / name
         size, digest = manifest[f"{repo}/{name}"]
-        if path.is_file() and path.stat().st_size == size:
+        if valid(path, size, digest, verify):
             continue
         if offline:
-            raise FileNotFoundError(f"缺少 {path}，请执行 song-analyze models download")
+            raise FileNotFoundError(f"缺少 {path}，请执行 ss2 models download")
         path.parent.mkdir(parents=True, exist_ok=True)
         url = (
             f"https://huggingface.co/anime-song/{repo}/resolve/{REVISIONS[repo]}/{name}"
         )
-        print(f"下载 {repo}/{name}", flush=True)
+        if not quiet:
+            print(f"下载 {repo}/{name}", file=sys.stderr, flush=True)
         with tempfile.TemporaryDirectory(dir=path.parent) as stage:
             tmp = Path(stage) / "weights"
             subprocess.run(
@@ -72,4 +92,64 @@ def ensure(repo, offline=False):
                 raise ValueError(f"模型文件校验失败 {name}")
             # Replace only after verifying the complete download.
             os.replace(tmp, path)
-    return folder(repo)
+    return folder(repo, models_dir)
+
+
+def check(args, settings):
+    action = getattr(args, "action", "status")
+    root = settings["models-dir"]
+    manifest = json.loads(Path(__file__).with_name("weights.json").read_text())
+    models = []
+    for repo in repositories(args.tasks):
+        path = folder(repo, root)
+        item = dict(name=repo, revision=REVISIONS[repo], path=str(path))
+        if action == "download":
+            try:
+                ensure(repo, settings["offline"], root, verify=True, quiet=args.quiet)
+            except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+                raise Failure(4, exc, models_dir=root) from exc
+        if action != "list":
+            bad = [
+                name
+                for name in [*FILES[repo], "config.json"]
+                if not valid(
+                    path / name, *manifest[f"{repo}/{name}"], action == "verify"
+                )
+            ]
+            item.update(ready=not bad, missing_or_invalid=bad)
+        models.append(item)
+    result = dict(
+        models_dir=root, models_source=settings["models_source"], models=models
+    )
+    if action == "list":
+        return result
+    result["ready"] = all(m["ready"] for m in models)
+    if args.command == "doctor":
+        try:
+            import torch
+        except (ImportError, OSError) as exc:
+            raise Failure(
+                1, exc, ready=False, **{k: v for k, v in result.items() if k != "ready"}
+            ) from exc
+        devices = dict(
+            cpu=True,
+            mps=torch.backends.mps.is_available(),
+            cuda=torch.cuda.is_available(),
+        )
+        result.update(
+            python=sys.version.split()[0],
+            torch=str(torch.__version__),
+            devices=devices,
+            device=settings["device"],
+            recommended_device=next(d for d in ("cuda", "mps", "cpu") if devices[d]),
+            dependencies={k: shutil.which(k) for k in ("ffmpeg", "curl")},
+            offline=settings["offline"],
+        )
+        if not devices[settings["device"]]:
+            result["ready"] = False
+            raise Failure(5, f"{settings['device']} 不可用", **result)
+    if not result["ready"]:
+        raise Failure(
+            4, "模型缺失或校验失败，请检查模型目录或运行 ss2 models download", **result
+        )
+    return result

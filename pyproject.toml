@@ -3,12 +3,20 @@ name = "song-analyzer"
 version = "0.1.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
- "torch==2.11.0", "torchaudio==2.11.0", "numpy", "numba>=0.60", "scipy",
- "mir_eval>=0.7", "soundfile>=0.12", "safetensors>=0.4", "huggingface_hub>=0.30"
+ "torch==2.11.0",
+ "torchaudio==2.11.0",
+ "numpy",
+ "numba>=0.60",
+ "scipy",
+ "mir_eval>=0.7",
+ "soundfile>=0.12",
+ "safetensors>=0.4",
+ "huggingface_hub>=0.30",
+ "psutil>=6",
 ]
 
 [project.scripts]
-song-analyze = "song_analyzer.cli:main"
+ss2 = "song_analyzer.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]
