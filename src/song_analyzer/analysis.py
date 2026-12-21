@@ -89,7 +89,10 @@ def locate(root, path, signature):
                 return target, previous
         except (KeyError, TypeError, Failure):
             continue
-    raise Failure(8, f"已有不兼容结果，请另选 --out-dir，未覆盖 {target}")
+    raise Failure(
+        8,
+        f"Incompatible results already exist. Choose another --out-dir. Left {target} unchanged.",
+    )
 
 
 def save(root, result):
@@ -120,7 +123,7 @@ def persist(target, result):
                 digest = hashlib.sha256(derivative.read_bytes()).hexdigest()[:12]
                 backup = derivative.with_name(f"enriched.previous-{digest}.json")
                 if backup.exists() and backup.read_bytes() != derivative.read_bytes():
-                    raise Failure(8, f"备份已存在 {backup}")
+                    raise Failure(8, f"Backup already exists at {backup}.")
                 derivative.replace(backup)
         write_json(target, result)
     except (OSError, ValueError, Failure) as exc:
@@ -164,7 +167,7 @@ class Batch:
         if (device == "mps" and not torch.backends.mps.is_available()) or (
             device == "cuda" and not torch.cuda.is_available()
         ):
-            raise Failure(5, f"{device} 不可用，请使用 --device cpu")
+            raise Failure(5, f"Device {device} is unavailable. Try --device cpu.")
         root = self.settings["models-dir"]
         try:
             for repo in repositories(tasks):

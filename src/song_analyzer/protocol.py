@@ -52,7 +52,7 @@ def emit(record, machine, quiet=False):
     if "error" in record:
         print(record.get("input", ""), record["error"]["message"], file=sys.stderr)
         if not quiet and "models_dir" in record:
-            print("模型目录", record["models_dir"], file=sys.stderr)
+            print("Model directory", record["models_dir"], file=sys.stderr)
             for model in record.get("models", []):
                 if model.get("missing_or_invalid"):
                     print(model["name"], *model["missing_or_invalid"], file=sys.stderr)
@@ -72,14 +72,16 @@ def emit(record, machine, quiet=False):
                 s.get("repeat"),
             ]
             for key, label in (
-                ("chords", "段和弦"),
-                ("melody", "个音符"),
-                ("sections", "段"),
+                ("chords", "chord segment"),
+                ("melody", "note"),
+                ("sections", "section"),
             ):
                 if key == record["command"] or (
                     record["command"] == "enrich" and key == "sections"
                 ):
-                    parts.append(f"{s['notes' if key == 'melody' else key]} {label}")
+                    count = s["notes" if key == "melody" else key]
+                    if count is not None:
+                        parts.append(f"{count} {label}" + ("" if count == 1 else "s"))
             print(
                 record["input"],
                 " · ".join(filter(None, parts)),

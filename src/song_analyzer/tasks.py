@@ -1,10 +1,10 @@
 TASK_HELP = {
-    "chords": "和弦、调性与节拍",
-    "genres": "曲风评分",
-    "melody": "主旋律音符",
-    "beats": "节拍、速度与拍号",
-    "keys": "调性与节拍",
-    "sections": "曲式结构与节拍",
+    "chords": "Extract chords, keys and beats",
+    "genres": "Score musical genres",
+    "melody": "Extract melody notes",
+    "beats": "Detect beats, tempo and meter",
+    "keys": "Detect keys and beats",
+    "sections": "Identify song sections and beats",
 }
 TASKS = set(TASK_HELP)
 

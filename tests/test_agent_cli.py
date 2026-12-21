@@ -48,11 +48,42 @@ class AgentCli(unittest.TestCase):
     def test_all_help_paths(self):
         for topic in build(False):
             with self.subTest(topic=topic):
-                self.assertIn("usage:", self.call("help", *topic)["help"])
+                help_text = self.call("help", *topic)["help"]
+                self.assertIn("usage:", help_text)
+                self.assertNotRegex(help_text, r"[㐀-鿿]")
                 self.assertIn("usage:", self.call(*topic, "--help")["help"])
         self.assertEqual(self.call("--version"), self.call("version"))
         self.assertIn("query", self.call()["help"])
         self.call("help", "invalid", rc=2)
+
+    def test_english_messages_preserve_filenames(self):
+        from song_analyzer.protocol import emit
+
+        missing = self.root / "不存在.wav"
+        error = self.call("analyze", missing, rc=3)["error"]
+        self.assertIn("Input not found", error["message"])
+        self.assertIn(missing.name, error["message"])
+        self.assertIn(
+            "Did you mean 'genres'?", self.call("geners", rc=2)["error"]["message"]
+        )
+        for command, field, count, expected in [
+            ("chords", "chords", 1, "1 chord segment"),
+            ("melody", "notes", 2, "2 notes"),
+            ("sections", "sections", 0, "0 sections"),
+        ]:
+            with self.subTest(command=command), redirect_stdout(io.StringIO()) as out:
+                emit(
+                    dict(
+                        command=command,
+                        input=str(self.audio),
+                        files={},
+                        summary={field: count},
+                        elapsed_seconds=1,
+                    ),
+                    False,
+                )
+                self.assertIn(expected + " ", out.getvalue())
+                self.assertIn(self.audio.name, out.getvalue())
 
     def test_errors_before_inference(self):
         with patch.object(Batch, "load") as load:

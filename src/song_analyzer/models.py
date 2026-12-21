@@ -63,13 +63,15 @@ def ensure(repo, offline=False, models_dir=None, *, verify=False, quiet=False):
         if valid(path, size, digest, verify):
             continue
         if offline:
-            raise FileNotFoundError(f"缺少 {path}，请执行 ss2 models download")
+            raise FileNotFoundError(
+                f"Missing or invalid model file {path}. Run ss2 models download."
+            )
         path.parent.mkdir(parents=True, exist_ok=True)
         url = (
             f"https://huggingface.co/anime-song/{repo}/resolve/{REVISIONS[repo]}/{name}"
         )
         if not quiet:
-            print(f"下载 {repo}/{name}", file=sys.stderr, flush=True)
+            print(f"Downloading {repo}/{name}", file=sys.stderr, flush=True)
         with tempfile.TemporaryDirectory(dir=path.parent) as stage:
             tmp = Path(stage) / "weights"
             subprocess.run(
@@ -89,7 +91,7 @@ def ensure(repo, offline=False, models_dir=None, *, verify=False, quiet=False):
             with tmp.open("rb") as stream:
                 actual = hashlib.file_digest(stream, "sha256").hexdigest()
             if tmp.stat().st_size != size or actual != digest:
-                raise ValueError(f"模型文件校验失败 {name}")
+                raise ValueError(f"Model verification failed for {name}.")
             # Replace only after verifying the complete download.
             os.replace(tmp, path)
     return folder(repo, models_dir)
@@ -147,9 +149,11 @@ def check(args, settings):
         )
         if not devices[settings["device"]]:
             result["ready"] = False
-            raise Failure(5, f"{settings['device']} 不可用", **result)
+            raise Failure(5, f"Device {settings['device']} is unavailable.", **result)
     if not result["ready"]:
         raise Failure(
-            4, "模型缺失或校验失败，请检查模型目录或运行 ss2 models download", **result
+            4,
+            "Model files are missing or invalid. Check the model directory or run ss2 models download.",
+            **result,
         )
     return result

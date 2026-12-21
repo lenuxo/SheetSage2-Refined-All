@@ -17,7 +17,9 @@ def read(path):
             or not isinstance(obj.get("audio"), dict)
             or not str(obj.get("schema_version", "")).startswith("1.")
         ):
-            raise ValueError("需要 1.x analysis.json 或 enriched.json")
+            raise ValueError(
+                "Expected an analysis.json or enriched.json file with schema version 1.x."
+            )
         return obj
     except (OSError, ValueError) as exc:
         raise Failure(3, exc) from exc
@@ -26,7 +28,9 @@ def read(path):
 def field(obj, name):
     for part in name.split("."):
         if not isinstance(obj, dict) or part not in obj:
-            raise Failure(2, f"无此字段 {name}。衍生字段请先执行 ss2 enrich")
+            raise Failure(
+                2, f"Unknown field '{name}'. For derived fields, run ss2 enrich first."
+            )
         obj = obj[part]
     return obj
 
@@ -43,20 +47,20 @@ def query(args):
         or end <= start
         or (args.end is not None and not math.isfinite(end))
     ):
-        raise Failure(2, "要求 0 <= start < end")
+        raise Failure(2, "Time range must satisfy 0 <= start < end.")
     if args.section_index is not None and (not args.section or args.section_index < 1):
-        raise Failure(2, "--section-index 需要 --section，序号从 1 开始")
+        raise Failure(2, "--section-index requires --section and must be at least 1.")
     names = (
         [x.strip() for x in args.fields.split(",")] if args.fields is not None else []
     )
     if "" in names:
-        raise Failure(2, "字段不能为空")
+        raise Failure(2, "Field names cannot be empty.")
 
     def overlap(item):
         if isinstance(item, (float, int)):
             return start <= item < end
         if not isinstance(item, dict) or "start" not in item:
-            raise Failure(2, "时间筛选需要带时间的事件列表")
+            raise Failure(2, "Time filters require a list of timestamped events.")
         if "end" not in item:
             return start <= item["start"] < end
         return item["start"] < end and item["end"] > start
@@ -84,10 +88,14 @@ def query(args):
         else:
             match = re.fullmatch(r"([1-9]\d*)(?:-([1-9]\d*))?", args.bars)
             if not match:
-                raise Failure(2, "--bars 需要正整数或 N-M")
+                raise Failure(
+                    2, "--bars expects a positive integer or a range such as 1-4."
+                )
             first, last = int(match[1]), int(match[2] or match[1])
             if last < first:
-                raise Failure(2, "小节范围逆序")
+                raise Failure(
+                    2, "The last bar must be greater than or equal to the first."
+                )
             rows = timeline("bars")[first - 1 : last]
         if timed:
             rows = [x for x in rows if overlap(x)]
@@ -123,7 +131,7 @@ def query(args):
                     "genres",
                     "melody.intervals",
                 ):
-                    raise Failure(2, f"字段 {name} 不支持时间筛选")
+                    raise Failure(2, f"Field '{name}' does not support time filters.")
                 value = [item for item in value if overlap(item)]
             data[name] = value[: args.top] if isinstance(value, list) else value
     return dict(input=str(src), data=data)

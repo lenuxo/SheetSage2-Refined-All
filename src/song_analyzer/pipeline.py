@@ -240,7 +240,7 @@ class Analyzer:
         start = time.perf_counter()
         duration = sf.info(path).duration
         if duration <= 0:
-            raise ValueError("音频为空")
+            raise ValueError("Audio is empty.")
         self.beats.encoder.calls = 0
         stereo = None
         if self.engine == "shared" and len(self.tasks) > 1:

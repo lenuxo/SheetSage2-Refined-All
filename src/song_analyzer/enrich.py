@@ -95,7 +95,7 @@ def dominant(events, field, start, end):
 
 def number(v):
     if type(v) not in (float, int) or not math.isfinite(v):
-        raise ValueError(f"无效数值 {v!r}")
+        raise ValueError(f"Invalid numeric value {v!r}")
     return v
 
 
@@ -103,28 +103,28 @@ def normalized(data):
     if not isinstance(data, dict) or not str(data.get("schema_version", "")).startswith(
         "1."
     ):
-        raise ValueError("需要 schema_version 1.x 的原始分析结果")
+        raise ValueError("Expected an original analysis with schema_version 1.x.")
     if not any(field in data for field in FIELDS):
-        raise ValueError("分析结果缺少所有任务字段")
+        raise ValueError("The analysis contains no task fields.")
     duration = number(data["audio"]["duration"])
     if (
         duration <= 0
         or not isinstance(data["audio"]["filename"], str)
         or not data["audio"]["filename"]
     ):
-        raise ValueError("音频时长或文件名无效")
+        raise ValueError("Invalid audio duration or filename.")
     result = {}
     for field in FIELDS:
         rows = data.get(field, [])
         if not isinstance(rows, list):
-            raise ValueError(f"{field} 必须为数组")
+            raise ValueError(f"{field} must be an array.")
         if field == "beats":
             result[field] = sorted({t for t in map(number, rows) if 0 <= t <= duration})
             continue
         if field == "genres":
             for g in rows:
                 if not 0 <= number(g["score"]) <= 1 or not isinstance(g["name"], str):
-                    raise ValueError("曲风或分数无效")
+                    raise ValueError("Invalid genre name or score.")
             result[field] = sorted(rows, key=lambda g: -g["score"])
             continue
         clean = []
@@ -140,29 +140,29 @@ def normalized(data):
             if field == "melody" and (
                 type(row["pitch"]) is not int or not 0 <= row["pitch"] <= 127
             ):
-                raise ValueError("MIDI 音高越界")
+                raise ValueError("MIDI pitch is out of range.")
             if (
                 field == "chords"
                 and row["root"] is not None
                 and (type(row["root"]) is not int or not 0 <= row["root"] < 12)
             ):
-                raise ValueError("和弦根音越界")
+                raise ValueError("Chord root is out of range.")
             if field == "chords":
                 row = dict(row, source_index=index)
             clean.append(dict(row, start=start, end=end))
         result[field] = sorted(clean, key=lambda x: x["start"])
         if field == "bars" and len({b["start"] for b in clean}) != len(clean):
-            raise ValueError("小节起点重复")
+            raise ValueError("Duplicate bar start time.")
         if field in ("keys", "sections", "chords") and any(
             a["end"] > b["start"] for a, b in pairwise(result[field])
         ):
-            raise ValueError(f"{field} 区间重叠")
+            raise ValueError(f"Overlapping intervals in {field}.")
     return result
 
 
 def enrich(data, source="", top=5, threshold=0.5):
     if top < 1 or not 0 <= threshold <= 1:
-        raise ValueError("无效的排名数量或风格阈值")
+        raise ValueError("Invalid genre count or score threshold.")
     rows = normalized(data)
     duration = data["audio"]["duration"]
     keys = rows["keys"]
@@ -301,7 +301,7 @@ def write_result(path, result, root):
             previous.get("source", {}).get("path") != source
             or "harmony" not in previous
         ):
-            raise ValueError(f"输出文件已被占用 {target}")
+            raise ValueError(f"Output file is already in use: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         staging = Path(tmp) / target.name
@@ -314,4 +314,4 @@ def write_result(path, result, root):
 
 
 def reject_constant(token):
-    raise ValueError(f"非法 JSON 数值 {token}")
+    raise ValueError(f"Invalid JSON number {token}")

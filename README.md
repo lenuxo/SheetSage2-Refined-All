@@ -50,7 +50,7 @@ uv run ss2 analyze ./music --tasks chords,genres --jsonl
 uv run ss2 --help
 ```
 
-The default engine runs on CPU. On supported Macs, add `--device mps` for acceleration. The CLI help is in Chinese.
+The default engine runs on CPU. On supported Macs, add `--device mps` for acceleration. CLI help, diagnostics and summaries are in English. Use `uv run ss2 help query` for command-specific help. File paths and song titles retain their original text. Enriched genre data includes Chinese translations in `name_zh`.
 
 ## Further reading
 

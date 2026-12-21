@@ -37,7 +37,9 @@ def inputs(args):
 
 def process(path, args, batch):
     if not path.is_file():
-        raise Failure(3, f"未找到输入文件或目录没有匹配项 {path}")
+        raise Failure(
+            3, f"Input not found or directory contains no matching files: {path}"
+        )
     if batch:
         data, source, details = batch.analyze(path)
         if not args.enrich:
@@ -112,7 +114,11 @@ def run_files(args):
         else:
             fields = dict(results=records, total=count, succeeded=ok, failed=count - ok)
             if status:
-                fields.update(Failure(status, f"{count - ok} 个输入失败").payload())
+                fields.update(
+                    Failure(
+                        status, f"Failed to process {count - ok} of {count} inputs."
+                    ).payload()
+                )
             emit(envelope(args.command, status, **fields), True)
     return status
 

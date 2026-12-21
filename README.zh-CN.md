@@ -50,7 +50,7 @@ uv run ss2 analyze ./music --tasks chords,genres --jsonl
 uv run ss2 --help
 ```
 
-默认使用 CPU。支持 MPS 的 Mac 可添加 `--device mps` 启用加速。命令行帮助为中文。
+默认使用 CPU。支持 MPS 的 Mac 可添加 `--device mps` 启用加速。命令行帮助、诊断信息和摘要均使用英文。可用 `uv run ss2 help query` 查看指定命令的帮助。文件路径和歌名保留原文，深度分析结果中的 `name_zh` 字段保留曲风中文译名。
 
 ## 延伸阅读
 

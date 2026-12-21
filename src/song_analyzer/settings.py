@@ -44,7 +44,7 @@ def validate(key, value):
             return str(path)
     raise Failure(
         2,
-        f"无效配置 {key}={value}，可用 device=cpu/mps/cuda、offline=true/false、models-dir=目录",
+        f"Invalid setting {key}={value}. Use device=cpu/mps/cuda, offline=true/false or models-dir=PATH.",
     )
 
 
@@ -53,10 +53,10 @@ def load():
     try:
         values = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if not isinstance(values, dict):
-            raise ValueError("需要 JSON 对象")
+            raise ValueError("Expected a JSON object.")
         return {k: validate(k, v) for k, v in values.items()}
     except (OSError, ValueError) as exc:
-        raise Failure(3, f"配置文件 {path} 无法读取，{exc}") from exc
+        raise Failure(3, f"Could not read configuration file {path}. {exc}") from exc
 
 
 def resolve(args=None):

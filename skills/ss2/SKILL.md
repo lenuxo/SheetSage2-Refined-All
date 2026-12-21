@@ -1,32 +1,32 @@
 ---
 name: ss2
-description: 用本机 ss2 命令分析本地音频或批量歌曲，提取 BPM、拍号、调性、和弦、主旋律、曲式和曲风，或从 analysis.json 计算小节级数、重复进行、音域和分段统计。适用于定位和使用该项目的 CLI、检查环境和权重。
+description: Use the local ss2 CLI to analyze individual songs or audio directories for tempo, meter, key, chords, melody, structure, and genres. Query existing JSON results or derive chord degrees, repeated progressions, pitch ranges, and section statistics. Use this skill to locate ss2 and check its environment and model weights.
 ---
 
-# SS2 本地歌曲分析
+# SS2 local song analysis
 
-先确定用户给的是音频、目录还是已有结果。已有分析结果时优先用 `ss2 query` 按需读取。已有足够的分析数据时优先用 `enrich`，无需音频、Torch 推理或模型下载。
+Identify whether the user supplied audio, a directory, or existing results. Prefer `ss2 query` for follow-up questions. If an existing analysis contains enough data, use `enrich` to derive additional results without audio, model downloads, or Torch inference.
 
-## 从任意目录定位 CLI
+## Locate ss2 from any working directory
 
-先按调用时的工作目录解析用户给出的相对路径。仓库可以克隆到任意位置，也可以改名。不要根据当前目录名、某台机器的目录布局或 Skill 的安装层级推断仓库位置。
+Resolve relative input and output paths against the caller's original working directory. A clone can have any name or location. Avoid assumptions about the current directory, the machine's folder layout, or the skill's installation depth.
 
-- **用户已指定位置**时优先验证该位置。否则先查 PATH。macOS/Linux 用 `command -v ss2`，PowerShell 用 `Get-Command ss2 -CommandType Application -ErrorAction SilentlyContinue`。运行可信候选的 `ss2 --help`，核实它提供歌曲分析命令及本次需要的子命令。全局命令可用时，无需为调用它额外寻找源码。
-- **找不到可用命令**时，根据当前会话、已打开的项目、激活的虚拟环境或用户提供的工作区寻找线索。若 Skill 随源码一起提供，可检查它所属的项目。独立安装的 Skill 可能与源码完全分离。通过 `pyproject.toml` 中的 `ss2 = "song_analyzer.cli:main"` 和 `src/song_analyzer/cli.py` 确认仓库身份。不要遍历整块磁盘或枚举猜测的安装目录。
-- **只有源码**时，将已确认的根目录记为 `ROOT`。检查该项目虚拟环境里的 `ss2`，例如 `.venv/bin/ss2` 或 Windows 的 `.venv\Scripts\ss2.exe`。若环境尚未配置且允许安装依赖，可在有 uv 和 uv.lock 的前提下运行 `(cd "$ROOT" && uv sync --locked)`，离线时加 `--offline`，然后验证入口。不修改全局 PATH。
-- **仍无法定位或多个候选无法区分**时，直接问用户「请告诉我 ss2 可执行文件的绝对路径，或者你把项目克隆到了哪个目录？」收到答复后按上述方式验证，不自行克隆或替换同名程序。
+1. **Check the user's location first**, if supplied. Otherwise, check PATH with `command -v ss2` on macOS/Linux or `Get-Command ss2 -CommandType Application -ErrorAction SilentlyContinue` in PowerShell. Run the trusted candidate with `--help` to confirm it offers song analysis and the required commands. A working global installation is sufficient.
+2. **If the command is unavailable**, look for clues in the conversation, open projects, active virtual environment, or user-provided workspace. A bundled skill may belong to a checkout, while a standalone skill can be installed elsewhere. Confirm a checkout by finding both `ss2 = "song_analyzer.cli:main"` in `pyproject.toml` and `src/song_analyzer/cli.py`. Avoid full-disk searches and lists of guessed install paths.
+3. **If you find only a checkout**, call its confirmed root `ROOT`. Check for `.venv/bin/ss2` or `.venv\Scripts\ss2.exe` on Windows. If setup is needed and dependency installation is authorized, use `(cd "$ROOT" && uv sync --locked)` when uv and uv.lock are available. Add `--offline` for offline setup. Verify the entry point and leave the global PATH unchanged.
+4. **If the location is still unknown or ambiguous**, ask the user for the absolute path to the ss2 executable or the directory where they cloned the project. Verify their answer before proceeding. Do not clone a new copy or replace another program named ss2 on your own.
 
-下文 `CLI` 表示已验证的 ss2 可执行文件绝对路径。用 `"$CLI" --help` 或 `"$CLI" enrich --help` 核对安装版本支持的参数。运行时保持调用者的工作目录。
+In the examples, `CLI` is the verified absolute path to the executable. Keep the caller's working directory when running ss2. In PowerShell, invoke it with `& $CLI`.
 
-## 先看帮助，再选择最短流程
+## Check help and choose the shortest workflow
 
-通过 `"$CLI" help` 查看入口，`"$CLI" help query` 和 `"$CLI" help models verify` 查看子命令，任意层级支持 `-h` 或 `--help`。新版本支持 `"$CLI" version --json`。如果本机版本缺少相应命令，按实际帮助使用已有功能，不自行切换安装版本。PowerShell 使用 `& $CLI` 调用。
+Use `"$CLI" help`, `"$CLI" help query`, or `"$CLI" help models verify`. Each level supports `-h` and `--help`. Recent versions support `"$CLI" version --json`. Follow the installed version's help if a command is missing. Do not switch versions automatically.
 
-优先使用 `--json`，只解析 stdout，日志和进度在 stderr。以下命令按需求选择，使用带引号的绝对路径。ANALYSIS、ENRICHED 取自上一步返回的 files.analysis、files.enriched 或用户给的实际文件。禁止猜结果文件名。
+Prefer `--json` and parse only stdout. Logs and progress go to stderr. Choose the commands needed for the request and quote absolute paths. Set `ANALYSIS` and `ENRICHED` from the returned `files.analysis` and `files.enriched` or from files supplied by the user. Never guess output filenames.
 
-### 已有结果
+### Existing results
 
-查询和深度分析均无需模型。先查询已有结果，缺少衍生文件时才跑 enrich。只需小段信息时不要读整份 JSON。
+Query only the relevant fields. Run `enrich` when the requested derived data is missing. Both operations work without model weights.
 
 ```sh
 "$CLI" query "$ANALYSIS" --fields summary,genres --top 5 --json
@@ -37,9 +37,13 @@ description: 用本机 ss2 命令分析本地音频或批量歌曲，提取 BPM�
 "$CLI" query "$ENRICHED" --fields harmony.common,melody.tracks.vocal --top 3 --json
 ```
 
-字段用点路径。选段或小节后字段相对每一行。小节和同名段落编号从 1 开始，小节范围含两端。秒区间左闭右开，返回重叠事件的原始时间。查不到段落时说明识别结果为空。检查深度分析的 missing。部分任务缺失时只补需要的任务。
+Use dotted field paths. After filtering by section or bar, fields are relative to each row. Bar numbers and occurrences of a section label start at 1. Bar ranges include both endpoints. Time ranges in seconds include the start and exclude the end. Overlapping events retain their original timestamps.
 
-### 需要音频推理
+If no section matches, report that the model detected no matching section. Check `missing` in the enriched result and compute only the additional tasks needed.
+
+### Audio inference
+
+Set `AUDIO` to the audio file, `DIR` to the batch input directory, and `OUT` to the output directory.
 
 ```sh
 "$CLI" config show --json
@@ -49,13 +53,13 @@ description: 用本机 ss2 命令分析本地音频或批量歌曲，提取 BPM�
 "$CLI" analyze "$DIR" --tasks chords,sections --offline --enrich --out-dir "$OUT" --jsonl --progress
 ```
 
-- 单项可用 beats、keys、chords、sections、melody、genres。多个任务用 analyze --tasks 组合。副歌和弦至少要 chords,sections；要分段音域还需 melody。chords 自动补调性与节拍，keys 和 sections 补节拍。普通分析默认全部。
-- 初次使用或故障时按实际任务运行 doctor。模型目录依次采用 --models-dir、SONG_MODELS、用户配置、已有源码仓库权重、用户缓存。查看 models_dir 和 models_source，不依赖当前目录。用户给了位置时优先单次传 --models-dir，避免无意改变持久配置。
-- 权重缺失先确认已有缓存。诊断用 models status，完整校验用 models verify。仅在允许下载时执行 `"$CLI" models download --tasks chords,sections --json`，按需调整任务。若用户要求离线，分析始终带 --offline，不自动联网。权重约 3 GB，许可 CC BY-NC 4.0。设备默认 CPU，依用户选择和可用性使用 --device mps 或 cuda。
-- 相同输入和输出目录自动复用有效任务。检查 cache.hit、computed_tasks、reused_tasks 及 stored_tasks。命中可直接使用，缺模型时也可尝试离线命中。不要为了普通追问加 --force。需重新实测时用 --force --profile，会重算原有和请求任务。独立对照用不同 --out-dir。
+- **Tasks.** Use `beats`, `keys`, `chords`, `sections`, `melody`, or `genres` individually. Combine tasks with `analyze --tasks`. The default runs all tasks. Chorus chords require `chords,sections`. Include `melody` for pitch ranges by section. Chords automatically include keys and beats. Keys and sections include beats.
+- **Environment.** On first use or after a failure, run `doctor` for the relevant tasks. Check `models_dir` and `models_source`. Resolution proceeds from `--models-dir` to `SONG_MODELS`, user configuration, existing weights in the source checkout, then the user cache. Prefer a per-call `--models-dir` for a user-supplied location.
+- **Weights and devices.** Check existing caches first. Use `models status` for availability and `models verify` for checksums. Only when downloads are allowed, run `"$CLI" models download --tasks chords,sections --json` with the appropriate tasks. For offline requests, always pass `--offline` to audio analysis and avoid network access. The weights total about 3 GB and use the CC BY-NC 4.0 license. CPU is the default. Use `--device mps` or `--device cuda` according to availability and user preferences.
+- **Reuse.** The same input and output directory allow compatible results to be reused. Inspect `cache.hit`, `cache.computed_tasks`, `cache.reused_tasks`, and `stored_tasks`. A cache hit can work offline even without local weights. Avoid `--force` for ordinary follow-ups. For a fresh benchmark, `--force --profile` recomputes both stored and requested tasks. Use a separate `--out-dir` for independent comparisons.
 
-## 核验与恢复
+## Verify results and recover from errors
 
-- 单文件读取 success、files 和 summary，query 读取 data。多文件或目录的 --json 读取 results，--jsonl 逐行处理，去重后每个输入一条。批量退出 9 表示部分成功，只重试失败项。
-- 检查 error.code。参数错误先查 help，输入错误核对路径，模型错误核实缓存，设备不可用时按用户偏好决定是否接受 suggested_device。解码错误检查音频和 FFmpeg，写入错误检查目录权限。若后处理失败且已有 files.analysis，修正后单独执行 enrich。
-- 按问题返回关键结论和实际文件路径。风格分数相互独立，旋律区分人声与器乐。普通 BPM 基于拍点，跨拍值比较可查 rhythm.quarter_note。说明模型估计的局限。结果含本机路径，不主动外发。
+- For a single file, inspect `success`, `files`, and `summary`. For queries, read `data`. For directories or multiple inputs, read `results` with `--json` or process `--jsonl` one line per unique input. Batch exit code 9 means partial success. Retry only failed items.
+- Check `error.code`. Consult help for invalid arguments, verify paths for input errors, and check caches for model errors. If a device is unavailable, follow the user's preferences when considering `error.suggested_device`. Check the audio and FFmpeg for decoding errors and directory permissions for write errors. If post-processing failed but `files.analysis` exists, resolve the issue and run `enrich` separately.
+- Report the relevant findings and actual file paths. Genre scores are independent. Distinguish vocal and instrumental melody tracks. BPM is based on detected beats. Use `rhythm.quarter_note` to compare tempos across different beat units. Explain relevant limitations of model estimates. Results contain local paths, so keep them local unless the user requests sharing.
