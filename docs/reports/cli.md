@@ -1,6 +1,6 @@
 # Phase 5.5 验收记录
 
-对应 [CLI 改造 PRD](PHASE5_5_PRD.md)。本轮使用本机已有完整音频和固定权重，CPU、shared、离线运行。输出目录为 outputs/phase55，保留第四阶段 outputs/bench/cpu/1 作为只读对照。音频与结果未纳入版本库。
+对应 [CLI 改造 PRD](../specs/cli.md)。本轮使用本机已有完整音频和固定权重，CPU、shared、离线运行。输出目录为 outputs/phase55，保留第四阶段 outputs/bench/cpu/1 作为只读对照。音频与结果未纳入版本库。
 
 ## 两首完整歌曲
 

@@ -1,6 +1,6 @@
 # 本地歌曲分析工具 · 改造 PRD v1.0
 
-已完成[整曲性能优化](PHASE4.md)、[第五阶段编曲分析](PHASE5_PRD.md)和 [Phase 5.5 的 Agent CLI](PHASE5_5_PRD.md)。CLI、缓存、配置和错误处理以 Phase 5.5 为准。
+已完成[整曲性能优化](../reports/performance.md)、[第五阶段编曲分析](arrangement.md)和 [Phase 5.5 的 Agent CLI](cli.md)。CLI、缓存、配置和错误处理以 Phase 5.5 为准。
 
 ## 1. 目标和边界
 
@@ -40,7 +40,7 @@ uv run ss2 song.wav --engine shared --device mps
 
 ## 4. 原始分析 JSON v1.0
 
-下表描述 `analysis.json`。加 `--enrich` 后另写 [enriched.json](PHASE5_PRD.md)。命令行 `--json` 返回的[执行结果](PHASE5_5_PRD.md)使用独立的 `cli_schema_version`，通过 `files` 指向数据文件。
+下表描述 `analysis.json`。加 `--enrich` 后另写 [enriched.json](arrangement.md)。命令行 `--json` 返回的[执行结果](cli.md)使用独立的 `cli_schema_version`，通过 `files` 指向数据文件。
 
 UTF-8，时间以音频起点为 0，单位秒，区间按起点排序，结束时间不含在内。禁止 NaN 和 Infinity。未运行或无结果的序列用空数组，缺失摘要用 null，通过 metadata.tasks 区分。新增可选字段向后兼容，破坏性调整提升主版本。
 

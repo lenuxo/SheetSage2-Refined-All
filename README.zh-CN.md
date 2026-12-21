@@ -54,6 +54,8 @@ uv run ss2 --help
 
 ## 延伸阅读
 
-- [分析字段与上游源码版本](PRD.md) · [模型快照](src/song_analyzer/models.py)
-- [编曲分析规则](PHASE5_PRD.md) · [性能实测](PHASE4.md)
-- [命令、缓存与退出码](PHASE5_5_PRD.md) · [Agent Skill](skills/ss2/SKILL.md)
+- [分析字段与上游源码版本](docs/specs/audio-analysis.md) · [模型快照](src/song_analyzer/models.py)
+- [编曲分析规则](docs/specs/arrangement.md) · [性能实测](docs/reports/performance.md)
+- [命令、缓存与退出码](docs/specs/cli.md) · [Agent Skill](skills/ss2/SKILL.md)
+
+[查看全部设计文档和验收报告](docs/README.md)

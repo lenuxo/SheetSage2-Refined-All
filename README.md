@@ -54,8 +54,8 @@ The default engine runs on CPU. On supported Macs, add `--device mps` for accele
 
 ## Further reading
 
-- [Analysis fields and upstream revisions](PRD.md) · [Model snapshots](src/song_analyzer/models.py)
-- [Arrangement analysis](PHASE5_PRD.md) · [Performance benchmarks](PHASE4.md)
-- [CLI, caching and exit codes](PHASE5_5_PRD.md) · [Agent skill](skills/ss2/SKILL.md)
+- [Analysis fields and upstream revisions](docs/specs/audio-analysis.md) · [Model snapshots](src/song_analyzer/models.py)
+- [Arrangement analysis](docs/specs/arrangement.md) · [Performance benchmarks](docs/reports/performance.md)
+- [CLI, caching and exit codes](docs/specs/cli.md) · [Agent skill](skills/ss2/SKILL.md)
 
-The design and benchmark documents are in Chinese.
+The [documentation index](docs/README.md) lists all specifications and test reports in Chinese.
