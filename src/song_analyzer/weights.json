@@ -1,0 +1,54 @@
+{
+  "SheetSage2-Refined/sheetsage2/model.safetensors": [
+    2708194940,
+    "68ea331558421117c5cdffe7f26c80ed1296fca3780508b7262810915e90ff26"
+  ],
+  "SheetSage2-Refined/heads/beat-v7u.safetensors": [
+    7974664,
+    "52e60b821924a3100ffd523c12d5851dd445f1f92356da4ed6c969daf5f3ab07"
+  ],
+  "SheetSage2-Refined/heads/melody-m4.safetensors": [
+    8100640,
+    "0e5ddc07e8322a23667db266d35527a86ff28210d553503fe8cbcc71a9fa65ef"
+  ],
+  "SheetSage2-Refined/heads/key-k10.safetensors": [
+    19602336,
+    "af7985790665922da185ab20dab719ebd6c449f3793fa4f597fd4dd48f360d15"
+  ],
+  "SheetSage2-Refined/heads/chord-detail-c3.safetensors": [
+    34995676,
+    "301048eaedcafa65d871cc822dedbaa29efddd9d7fae59c35349b0b91934c60a"
+  ],
+  "SheetSage2-Refined/heads/section-s3.safetensors": [
+    18082956,
+    "41d5d2aecc223f84f049ce841805910dad8ea287eeeeb78aacdcad28bcfc6bb4"
+  ],
+  "SheetSage2-Refined/config.json": [
+    2260,
+    "4673b3055583e03d400a62247bddf31d550ebfc6816da548b7269d95cf12a082"
+  ],
+  "Tsumugi-Genres/genres.safetensors": [
+    20694704,
+    "a3e880f9b2b107434a0dec24128a308ef819dd4687e9c130299fd6722e6517b0"
+  ],
+  "Tsumugi-Genres/config.json": [
+    6997,
+    "a6b1b4b061978367ad480ea9b12d641220945a2c80f8694407704e5200e87b05"
+  ],
+  "Tsumugi-Chords/chord-model.safetensors": [
+    67647992,
+    "6b62daef6d164ca433486abdda1b74a5e513c48297a4f57e0e19fdf536c0ee0a"
+  ],
+  "Tsumugi-Chords/semi_tables.npz": [
+    2156,
+    "c3d3fc2f38d79b617d27cc77f876792900b33f00d5e1741dd67f895450d3c1b9"
+  ],
+  "Tsumugi-Chords/chord_lm.npz": [
+    929808,
+    "a801c54a78401a464d8546ae5ffade6d59fcf9f51f3e2c83d939e9ebdf34ab0f"
+  ],
+  "Tsumugi-Chords/config.json": [
+    409,
+    "6f880e8ab651a456530b9432cee0dd8d894f5a6b6c0a099e929adf586f306880"
+  ]
+}

@@ -1,0 +1,39 @@
+# Python 环境、编译缓存与构建产物
+.venv/
+__pycache__/
+*.py[cod]
+*.nb[ci]
+*.egg-info/
+build/
+dist/
+.cache/
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# 下载的模型与分析结果（analysis.json 含本地路径）
+/models/
+*.safetensors
+/outputs/
+/results/
+analysis.json
+
+# 本地歌曲和测试脚本生成的音频
+*.wav
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.aiff
+*.aac
+*.opus
+
+# 本地配置与系统文件
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
